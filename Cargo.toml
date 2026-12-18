@@ -1,0 +1,18 @@
+[package]
+name = "mornye-rpc"
+version = "1.0.0"
+edition = "2021"
+description = "Discord Rich Presence for the Mornye music player (Linux, MPRIS)"
+license = "MIT"
+
+[dependencies]
+dbus = "0.9"
+rusqlite = "0.32"
+serde_json = "1"
+ureq = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "abort"
+strip = true
