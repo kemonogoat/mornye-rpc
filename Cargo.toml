@@ -3,7 +3,7 @@ name = "mornye-rpc"
 version = "1.0.0"
 edition = "2021"
 description = "Discord Rich Presence for the Mornye music player (Linux, MPRIS)"
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 dbus = "0.9"

@@ -1,19 +1,21 @@
 # mornye-rpc
 
-Discord Rich Presence para el reproductor [Mornye](https://github.com/mornyeapp/Mornye) en Linux. Escrito en Rust, muy ligero.
+Discord Rich Presence para el reproductor [Mornye](https://github.com/mornyeapp/Mornye) en Linux. Muestra en Discord lo que se está escuchando, con la portada del álbum, los datos de la pista y la calidad de audio. Está escrito en Rust y su consumo de recursos es mínimo.
 
-- **Escuchando** con la portada oficial del álbum y el logo de Mornye en la esquina
-- Canción, artista, calidad (`FLAC · 16-bit/44.1 kHz`, `MP3 · 44.1 kHz · 320 kbps`), álbum (al pasar el ratón por la portada)
-- Barra de progreso con minuto actual/total; ⏸ en pausa
-- Solo se conecta a Discord cuando **Mornye y Discord están abiertos a la vez**; si no, duerme bloqueado en D-Bus (0 % CPU)
-- Respeta **Compartir actividad** de Discord: si lo desactivas, borra la presencia (lo lee del caché local de Discord Phoenix)
-- No hace falta crear una app de Discord: usa la de Mornye
+## Características
+
+- Actividad **«Escuchando»** con la portada oficial del álbum y el logo de Mornye superpuesto.
+- Título, artista, álbum y calidad del archivo (por ejemplo, `FLAC · 16-bit/44.1 kHz` o `MP3 · 44.1 kHz · 320 kbps`).
+- Barra de progreso con tiempo transcurrido y duración total; indicador de pausa.
+- **Activación condicional:** solo se conecta a Discord cuando Mornye y Discord están abiertos a la vez. El resto del tiempo permanece en espera de eventos D-Bus, sin consumo de CPU.
+- **Respeta la privacidad:** si se desactiva «Compartir actividad» en Discord, la presencia se retira automáticamente (detectado a través de la caché local de Discord Phoenix).
+- No requiere crear una aplicación de Discord: utiliza la de Mornye.
 
 ## Portadas
 
-Discord solo muestra imágenes por URL, así que se usa la portada oficial que la discográfica entrega a **Apple Music (iTunes)** o **Deezer**, buscada por álbum + artista o por canción + artista. Nunca se suben archivos. Caché en `~/.cache/mornye-rpc/covers.json`.
+Discord solo admite imágenes por URL, por lo que se utiliza la portada oficial publicada por la discográfica en **Apple Music (iTunes)** o **Deezer**, buscada por álbum y artista o, en su defecto, por canción y artista. No se sube ningún archivo local. Los resultados se guardan en caché en `~/.cache/mornye-rpc/covers.json`.
 
-## Instalar
+## Instalación
 
 ```sh
 cargo build --release
@@ -23,10 +25,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now mornye-rpc
 ```
 
-Requiere `dbus` y `sqlite` (los trae cualquier escritorio). Logs: `journalctl --user -u mornye-rpc -f`.
+Requiere `dbus` y `sqlite`, presentes en cualquier escritorio Linux. Registros: `journalctl --user -u mornye-rpc -f`.
 
-No actives a la vez el Rich Presence integrado de Mornye: usan la misma app de Discord.
+No debe usarse junto con el Rich Presence integrado de Mornye, ya que ambos comparten la misma aplicación de Discord.
 
 ## Licencia
 
-MIT
+Distribuido bajo la [Apache License 2.0](LICENSE). El software se proporciona «tal cual», sin garantías de ningún tipo.
