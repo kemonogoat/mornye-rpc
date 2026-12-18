@@ -93,6 +93,19 @@ fn build(st: &mpris::State) -> Value {
     act
 }
 
+struct Account {
+    client: discord::Client,
+    path: String,
+    visibility: settings::Watcher,
+    shown: bool,
+}
+
+impl Account {
+    fn name(&self) -> String {
+        self.client.user_id.clone().unwrap_or_else(|| self.path.clone())
+    }
+}
+
 fn main() {
     let conn = Connection::new_session().expect("no hay bus de sesión D-Bus");
 
@@ -128,13 +141,11 @@ fn main() {
     }
 
     let mut mornye_up = false;
-    let mut dc: Option<discord::Client> = None;
-    let mut last_try: Option<Instant> = None;
-    let mut shown = false;
+    let mut accounts: Vec<Account> = Vec::new();
+    let mut last_scan: Option<Instant> = None;
     let mut last_key: Option<(String, String)> = None;
     let mut last_anchor = 0.0;
     let mut last_sent: Option<Instant> = None;
-    let mut visibility = settings::Watcher::default();
 
     loop {
         let timeout = if mornye_up { TICK } else { IDLE };
@@ -149,91 +160,101 @@ fn main() {
                 log!("Mornye {}", if up { "abierto" } else { "cerrado" });
             }
             mornye_up = up;
-            dirty.store(true, Ordering::Relaxed);
         }
+        dirty.store(false, Ordering::Relaxed);
 
         if !mornye_up {
-            if let Some(mut c) = dc.take() {
-                c.clear();
-                log!("Desconectado de Discord (Mornye cerrado)");
+            for mut a in accounts.drain(..) {
+                a.client.clear();
+                log!("Desconectado de {} (Mornye cerrado)", a.name());
             }
-            shown = false;
             last_key = None;
-            last_try = None;
+            last_scan = None;
             continue;
         }
 
-        // Mornye abierto: asegurar conexión con Discord.
-        if dc.as_mut().is_some_and(|c| !c.alive()) {
-            log!("Discord cerrado");
-            dc = None;
-            shown = false;
-            last_key = None;
-        }
-        if dc.is_none() {
-            if last_try.is_some_and(|t| t.elapsed() < DISCORD_RETRY) {
-                continue;
+        // Cuentas de Discord: quitar las cerradas y buscar nuevas (una por socket IPC).
+        accounts.retain_mut(|a| {
+            let ok = a.client.alive();
+            if !ok {
+                log!("Discord cerrado ({})", a.name());
             }
-            last_try = Some(Instant::now());
-            match discord::Client::connect(CLIENT_ID) {
-                Some(c) => {
-                    log!("Conectado a Discord ({})", c.user_id.as_deref().unwrap_or("?"));
-                    visibility = settings::Watcher::new(c.user_id.clone());
-                    dc = Some(c);
-                    dirty.store(true, Ordering::Relaxed);
+            ok
+        });
+        if last_scan.is_none_or(|t| t.elapsed() >= DISCORD_RETRY) {
+            last_scan = Some(Instant::now());
+            for path in discord::socket_paths() {
+                if accounts.iter().any(|a| a.path == path) {
+                    continue;
                 }
-                None => continue,
+                if let Some(c) = discord::Client::connect(&path, CLIENT_ID) {
+                    let a = Account {
+                        visibility: settings::Watcher::new(c.user_id.clone()),
+                        client: c,
+                        path,
+                        shown: false,
+                    };
+                    log!("Conectado a Discord ({})", a.name());
+                    accounts.push(a);
+                }
             }
         }
-        let c = dc.as_mut().unwrap();
-
-        // ¿"Compartir actividad" activado en Discord?
-        if !visibility.sharing_enabled() {
-            if shown {
-                c.clear();
-                log!("Compartir actividad desactivado en Discord: presencia borrada");
-                shown = false;
-                last_key = None;
-            }
+        if accounts.is_empty() {
+            last_key = None;
             continue;
+        }
+
+        // "Compartir actividad" de cada cuenta.
+        let mut need_send = false;
+        for a in accounts.iter_mut() {
+            let on = a.visibility.sharing_enabled();
+            if !on && a.shown {
+                a.client.clear();
+                a.shown = false;
+                log!("Compartir actividad desactivado en {}: presencia borrada", a.name());
+            } else if on && !a.shown {
+                need_send = true;
+            }
         }
 
         let Some(st) = mpris::State::read(&conn) else {
             continue;
         };
-        dirty.store(false, Ordering::Relaxed);
-
         if st.status == "Stopped" || st.title.is_empty() {
-            if shown {
-                c.clear();
-                shown = false;
-                last_key = None;
-                log!("Presencia borrada (detenido)");
+            for a in accounts.iter_mut().filter(|a| a.shown) {
+                a.client.clear();
+                a.shown = false;
             }
+            last_key = None;
             continue;
         }
 
         let key = (st.track_id.clone() + &st.title, st.status.clone());
         let anchor = now() - st.position; // momento en que "empezó" la canción
         let seeked = st.status == "Playing" && (anchor - last_anchor).abs() > 3.0;
-        if last_key.as_ref() == Some(&key) && !seeked {
+        let changed = last_key.as_ref() != Some(&key) || seeked;
+        if !changed && !need_send {
             continue;
         }
         if last_sent.is_some_and(|t| t.elapsed() < MIN_GAP) {
-            dirty.store(true, Ordering::Relaxed);
             std::thread::sleep(MIN_GAP - last_sent.unwrap().elapsed());
             continue;
         }
-        if c.set_activity(build(&st)) {
-            log!("Actualizado: {} [{}]", st.title, st.status);
-            shown = true;
-            last_key = Some(key);
-            last_anchor = anchor;
-            last_sent = Some(Instant::now());
-        } else {
-            dc = None;
-            shown = false;
-            last_key = None;
-        }
+        let act = build(&st);
+        accounts.retain_mut(|a| {
+            if !a.visibility.sharing_enabled() || (!changed && a.shown) {
+                return true;
+            }
+            if a.client.set_activity(act.clone()) {
+                a.shown = true;
+                true
+            } else {
+                false
+            }
+        });
+        log!("Actualizado: {} [{}]", st.title, st.status);
+        last_key = Some(key);
+        last_anchor = anchor;
+        last_sent = Some(Instant::now());
     }
 }

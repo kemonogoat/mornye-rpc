@@ -9,6 +9,7 @@ Discord Rich Presence para el reproductor [Mornye](https://github.com/mornyeapp/
 - Barra de progreso con tiempo transcurrido y duración total; indicador de pausa.
 - **Activación condicional:** solo se conecta a Discord cuando Mornye y Discord están abiertos a la vez. El resto del tiempo permanece en espera de eventos D-Bus, sin consumo de CPU.
 - **Respeta la privacidad:** si se desactiva «Compartir actividad» en Discord, la presencia se retira automáticamente (detectado a través de la caché local de Discord Phoenix).
+- **Varias cuentas:** con Discord Phoenix y varias cuentas abiertas, la presencia se muestra en todas; cada una respeta su propio ajuste de «Compartir actividad».
 - No requiere crear una aplicación de Discord: utiliza la de Mornye.
 
 ## Portadas

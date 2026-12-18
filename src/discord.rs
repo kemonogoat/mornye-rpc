@@ -34,31 +34,37 @@ fn unsafe_uid() -> u32 {
         .unwrap_or(1000)
 }
 
-impl Client {
-    pub fn connect(client_id: &str) -> Option<Client> {
-        for dir in socket_dirs() {
-            for i in 0..10 {
-                let path = format!("{dir}/discord-ipc-{i}");
-                if !Path::new(&path).exists() {
-                    continue;
-                }
-                let Ok(sock) = UnixStream::connect(&path) else { continue };
-                let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
-                let mut c = Client { sock, user_id: None, nonce: 0 };
-                if c.send(0, &json!({"v": 1, "client_id": client_id})).is_err() {
-                    continue;
-                }
-                match c.recv() {
-                    Ok(r) if r["evt"] == "READY" => {
-                        c.user_id = r["data"]["user"]["id"].as_str().map(str::to_string);
-                        return Some(c);
-                    }
-                    Ok(r) => log!("Discord rechazó el handshake: {r}"),
-                    Err(_) => {}
-                }
+/// Rutas de los sockets IPC de Discord que existen ahora mismo (uno por cuenta en Phoenix).
+pub fn socket_paths() -> Vec<String> {
+    let mut v = Vec::new();
+    for dir in socket_dirs() {
+        for i in 0..10 {
+            let path = format!("{dir}/discord-ipc-{i}");
+            if Path::new(&path).exists() {
+                v.push(path);
             }
         }
-        None
+    }
+    v
+}
+
+impl Client {
+    pub fn connect(path: &str, client_id: &str) -> Option<Client> {
+        let sock = UnixStream::connect(path).ok()?;
+        let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut c = Client { sock, user_id: None, nonce: 0 };
+        c.send(0, &json!({"v": 1, "client_id": client_id})).ok()?;
+        match c.recv() {
+            Ok(r) if r["evt"] == "READY" => {
+                c.user_id = r["data"]["user"]["id"].as_str().map(str::to_string);
+                Some(c)
+            }
+            Ok(r) => {
+                log!("Discord rechazó el handshake: {r}");
+                None
+            }
+            Err(_) => None,
+        }
     }
 
     fn send(&mut self, op: u32, payload: &Value) -> std::io::Result<()> {
