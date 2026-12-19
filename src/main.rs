@@ -56,17 +56,16 @@ fn clip(s: &str, n: usize) -> String {
 
 fn build(st: &mpris::State) -> Value {
     let q = quality::lookup(&st.title, &st.artist, &st.album, st.art_path.as_deref());
-    let playing = st.status == "Playing";
     let state = match &q {
         Some(q) => format!("{} · {}", st.artist, q),
         None => st.artist.clone(),
     };
-    let details = if playing { st.title.clone() } else { format!("⏸ {}", st.title) };
+    let details = st.title.clone();
     let album = if st.album.is_empty() { &st.title } else { &st.album };
 
     let mut assets = json!({
         "large_text": clip(album, 128),
-        "small_text": if playing { "Mornye" } else { "Mornye · En pausa" },
+        "small_text": "Mornye",
     });
     match cover::url(&st.title, &st.artist, &st.album) {
         Some(url) => {
@@ -83,7 +82,7 @@ fn build(st: &mpris::State) -> Value {
         "state": clip(&state, 128),
         "assets": assets,
     });
-    if playing && st.length > 0.0 {
+    if st.length > 0.0 {
         let start = now() - st.position;
         act["timestamps"] = json!({
             "start": (start * 1000.0) as i64,
@@ -220,7 +219,7 @@ fn main() {
         let Some(st) = mpris::State::read(&conn) else {
             continue;
         };
-        if st.status == "Stopped" || st.title.is_empty() {
+        if st.status != "Playing" || st.title.is_empty() {
             for a in accounts.iter_mut().filter(|a| a.shown) {
                 a.client.clear();
                 a.shown = false;
